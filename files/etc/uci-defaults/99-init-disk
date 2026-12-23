@@ -1,0 +1,123 @@
+#!/bin/sh
+# First-boot: mount BACKUP, create DATA from free space, restore config.
+#
+# Disk layout produced by the firmware + this script:
+#   p1 kernel 16M | p2 rootfs 1024M | p3 BACKUP 256M (in image) | p4 DATA (rest, created here)
+#
+# BACKUP (label BACKUP, /mnt/backup): exFAT, writable from any OS.
+#   config.tar.gz at its root is consumed on first boot: sysupgrade -r,
+#   then the archive is deleted. Daily config backups are written here too.
+# DATA (label DATA, /mnt/data): exFAT on whatever space is left after p3.
+#
+# Runs from /etc/uci-defaults (START=10), before fstab (START=11). exfat is
+# loaded already (kmodloader runs just before uci_apply_defaults). exFAT
+# UUIDs are random per format, so fstab entries are written here, after the
+# archive is unpacked (the archive carries the old card's fstab).
+
+BACKUP_MNT=/mnt/backup
+DATA_MNT=/mnt/data
+ARCHIVE="$BACKUP_MNT/config.tar.gz"
+DISK=/dev/mmcblk0
+P3_START=4194304          # sectors; p3 size comes from the partition table
+
+log() { logger -t init-disk "$*"; }
+
+mount_by_label() {   # <label> <mountpoint> -> prints device, returns 1 if absent
+    local dev
+    dev="$(blkid -t LABEL="$1" -o device 2>/dev/null | head -n 1)"
+    [ -n "$dev" ] || return 1
+    mkdir -p "$2"
+    grep -q " $2 " /proc/mounts || mount -t exfat -o rw,noatime "$dev" "$2" || return 1
+    echo "$dev"
+}
+
+pin_fstab() {   # <device> <mountpoint>
+    local dev=$1 mnt=$2 uuid idx="" i n
+    uuid="$(blkid -s UUID -o value "$dev" 2>/dev/null)"
+    [ -n "$uuid" ] || return 0
+    n=$(uci show fstab 2>/dev/null | grep -c '=mount')
+    i=0
+    while [ "$i" -lt "$n" ]; do
+        [ "$(uci -q get fstab.@mount[$i].target)" = "$mnt" ] && { idx=$i; break; }
+        i=$((i + 1))
+    done
+    [ -z "$idx" ] && { uci add fstab mount >/dev/null; idx=$n; }
+    uci set "fstab.@mount[$idx].target=$mnt"
+    uci set "fstab.@mount[$idx].uuid=$uuid"
+    uci set "fstab.@mount[$idx].fstype=exfat"
+    uci set "fstab.@mount[$idx].options=rw,noatime"
+    uci set "fstab.@mount[$idx].enabled=1"
+    uci commit fstab
+}
+
+create_data_partition() {
+    # Need: p3 present, no DATA label, free sectors after p3.
+    local p3_size disk_size free p4_start p4_size
+    [ -e "${DISK}p3" ] || return 0
+    blkid -t LABEL=DATA -o device >/dev/null 2>&1 && return 0
+    p3_size=$(cat "/sys/block/$(basename "$DISK")/${DISK##*/}p3/size" 2>/dev/null)
+    disk_size=$(cat "/sys/block/$(basename "$DISK")/size" 2>/dev/null)
+    [ -n "$p3_size" ] && [ -n "$disk_size" ] || return 0
+    p4_start=$(( P3_START + p3_size ))
+    free=$(( disk_size - p4_start ))
+    [ "$free" -gt $(( 64 * 1024 * 1024 / 512 )) ] || { log "no room for DATA ($free sectors)"; return 0; }
+    p4_size=$free
+    log "creating DATA: start=$p4_start size=$p4_size"
+    # Rewrite the full table — never a partial one.
+    sfdisk --force --no-reread "$DISK" <<EOF >/dev/null 2>&1
+label: dos
+label-id: 0x5452574f
+unit: sectors
+${DISK}1 : start=      65536, size=      32768, type=83, bootable
+${DISK}2 : start=     131072, size=    2097152, type=83
+${DISK}3 : start=    $P3_START, size=$p3_size, type=7
+${DISK}4 : start=    $p4_start, size=$p4_size, type=7
+EOF
+    [ $? -eq 0 ] || { log "sfdisk failed"; return 1; }
+    # Let the kernel see p4 without rebooting.
+    partprobe "$DISK" 2>/dev/null || partx -a -n 4 "$DISK" 2>/dev/null || true
+    sleep 2
+    [ -e "${DISK}p4" ] || { log "p4 not visible yet; will format on next boot"; return 1; }
+    mkfs.exfat -L DATA "${DISK}p4" >/dev/null 2>&1 || { log "mkfs.exfat failed"; return 1; }
+    log "DATA formatted"
+}
+
+# ---- main -------------------------------------------------------------------
+[ -f /etc/.disk-initialized ] && exit 0
+
+RESTORED=0
+BACKUP_DEV=$(mount_by_label BACKUP "$BACKUP_MNT") || BACKUP_DEV=""
+if [ -z "$BACKUP_DEV" ]; then
+    log "no BACKUP partition; nothing to do"
+    exit 0
+fi
+log "BACKUP=$BACKUP_DEV at $BACKUP_MNT"
+
+if [ -f "$ARCHIVE" ]; then
+    log "restoring $(ls -l "$ARCHIVE" | awk '{print $5}') bytes"
+    sysupgrade -r "$ARCHIVE" || { log "restore failed, keeping archive"; exit 1; }
+    log "config restored"
+    rm -f "$ARCHIVE"
+    RESTORED=1
+else
+    log "no config.tar.gz, skipping restore"
+fi
+
+# fstab: BACKUP pinned now; archive may have replaced fstab, so pin after.
+pin_fstab "$BACKUP_DEV" "$BACKUP_MNT"
+
+create_data_partition
+if DEV=$(mount_by_label DATA "$DATA_MNT"); then
+    pin_fstab "$DEV" "$DATA_MNT"
+    log "DATA=$DEV at $DATA_MNT"
+fi
+
+touch /etc/.disk-initialized
+grep -qx '/etc/.disk-initialized' /etc/sysupgrade.conf || echo '/etc/.disk-initialized' >> /etc/sysupgrade.conf
+
+if [ "$RESTORED" = 1 ]; then
+    log "rebooting to apply restored config"
+    sync
+    (sleep 3; reboot) &
+fi
+exit 0

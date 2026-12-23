@@ -50,7 +50,7 @@ jobs:
           echo "files in rootfs: $(wc -l < /tmp/filelist.txt)"
           for f in usr/bin/oxidns usr/bin/sing-box usr/bin/easytier-core usr/sbin/haproxy usr/sbin/tailscale \
                    usr/libexec/rpcd/luci.oxidns usr/local/sbin/openwrt-backup.sh etc/init.d/oxidns \
-                   etc/uci-defaults/99-restore-from-data; do
+                   etc/uci-defaults/99-init-disk; do
             grep -q "squashfs-root/$f\$" /tmp/filelist.txt && echo "ok  $f" || { echo "MISSING $f"; exit 1; }
           done
           if grep -qE 'squashfs-root/etc/oxidns/config\.yaml|\.secrets/' /tmp/filelist.txt; then

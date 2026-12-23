@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# add-data-part.sh — append an empty exFAT data partition (label DATA) to the
+# add-data-part.sh — append an empty exFAT backup partition (label BACKUP) to the
 # ImageBuilder's sysupgrade image and register it in the MBR as p3.
 #
 # Why: the stock image has p1 (kernel) + p2 (rootfs) only. p3 is where
@@ -36,11 +36,11 @@ BASE_SECTORS=$(( BASE_BYTES / 512 ))
 [ "$BASE_SECTORS" -le "$P3_START" ] || { echo "!!! base image ($BASE_SECTORS sectors) overlaps p3 start ($P3_START)"; exit 1; }
 log "base: $BASE_SECTORS sectors ($(( BASE_SECTORS / 2048 )) MiB)"
 
-log "building ${DATA_MIB} MiB exFAT image (label DATA)"
+log "building ${DATA_MIB} MiB exFAT image (label BACKUP)"
 docker run --rm -v "$WORK:/w" alpine:3.20 sh -c '
   apk add -q exfatprogs >/dev/null
   dd if=/dev/zero of=/w/p3.img bs=1M count='"$DATA_MIB"' status=none
-  mkfs.exfat -L DATA /w/p3.img >/dev/null
+  mkfs.exfat -L BACKUP /w/p3.img >/dev/null
 '
 P3_BYTES=$(stat -c %s "$WORK/p3.img")
 [ "$P3_BYTES" -eq $(( P3_SECTORS * 512 )) ] || { echo "!!! p3 image size mismatch"; exit 1; }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenWrt-R5C config backup: sysupgrade -b archive -> local p3 + WebDAV
+# OpenWrt-R5C config backup: sysupgrade -b archive -> BACKUP partition + WebDAV
 #
 # Firmware is rebuilt from the openwrt-r5c-firmware repo, so only
 # configuration is backed up here. Restore: flash image, then
@@ -13,9 +13,8 @@
 
 set -eu
 
-DATA_DIR="/mnt/data"
-BASE_DIR="${DATA_DIR}/backup"
-CONF_DIR="${BASE_DIR}/config"
+BACKUP_DIR="/mnt/backup"
+CONF_DIR="${BACKUP_DIR}"
 KEEP_LOCAL=30
 KEEP_CLOUD=10
 DATE="$(date +%Y%m%d-%H%M%S)"
@@ -41,8 +40,8 @@ log() {
 }
 
 check_mount() {
-    if ! grep -q " ${DATA_DIR} " /proc/mounts; then
-        log "ERROR: ${DATA_DIR} is not mounted, aborting."
+    if ! grep -q " ${BACKUP_DIR} " /proc/mounts; then
+        log "ERROR: ${BACKUP_DIR} is not mounted, aborting."
         exit 1
     fi
     mkdir -p "${CONF_DIR}"
@@ -60,7 +59,7 @@ backup_config() {
     log "Archiving config -> ${out}"
     sysupgrade -b "${tmp}"
     mv "${tmp}" "${out}"
-    sfdisk -d /dev/mmcblk0 > "${BASE_DIR}/partition-table.txt"
+    sfdisk -d /dev/mmcblk0 > "${CONF_DIR}/partition-table.txt"
     apk list --installed > "${CONF_DIR}/installed-packages.txt"
     # Rotate local
     ls -1t "${CONF_DIR}/${HOST}-config-"*.tar.gz 2>/dev/null \
@@ -83,7 +82,7 @@ upload_config() {
     [ -n "${newest}" ] || { log "ERROR: no local archive to upload"; return 1; }
     upload_one "${newest}"
     upload_one "${CONF_DIR}/installed-packages.txt"
-    upload_one "${BASE_DIR}/partition-table.txt"
+    upload_one "${CONF_DIR}/partition-table.txt"
     rotate_cloud
 }
 
