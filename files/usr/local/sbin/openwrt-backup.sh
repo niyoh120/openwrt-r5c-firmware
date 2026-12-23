@@ -108,7 +108,7 @@ verify_archives() {
     done
     [ "${bad}" = 0 ] && log "All local archives pass gzip -t" || exit 1
     local newest; newest="$(ls -1t "${CONF_DIR}/${HOST}-config-"*.tar.gz | head -n 1)"
-    log "Newest: $(basename "$newest") $(stat -c %s "$newest") bytes"
+    log "Newest: $(basename "$newest") $(ls -l "$newest" | awk "{print \$5}") bytes"
     [ -n "${WEBDAV_BASE}" ] || return 0
     dav -X PROPFIND -H 'Depth: 1' "${CLOUD_ROOT}/" 2>/dev/null \
         | tr '<' '\n' | sed -n 's/^[Dd]:displayname>//p' | sed 's#</[Dd]:displayname>##' \
