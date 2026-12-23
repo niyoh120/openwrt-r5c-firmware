@@ -35,11 +35,11 @@ jobs:
       - name: Append DATA partition
         run: |
           IN=$(ls bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz)
-          ./add-data-part.sh "$IN" bin/openwrt-r5c-25.12.6-with-data.img.gz "${{ vars.DATA_PART_MIB || 256 }}"
+          mkdir -p out && ./add-data-part.sh "$IN" out/openwrt-r5c-25.12.6-with-data.img.gz "${{ vars.DATA_PART_MIB || 256 }}"
 
       - name: Verify image
         run: |
-          IMG=bin/openwrt-r5c-25.12.6-with-data.img.gz
+          IMG=out/openwrt-r5c-25.12.6-with-data.img.gz
           echo "size: $(stat -c %s "$IMG") bytes"
           echo "sha256: $(sha256sum "$IMG" | cut -d' ' -f1)"
           # unpack squashfs partition (offset = 131072 sectors) and spot-check
@@ -68,11 +68,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openwrt-r5c-firmware
-          path: bin/openwrt-r5c-25.12.6-with-data.img.gz
+          path: out/openwrt-r5c-25.12.6-with-data.img.gz
           retention-days: 90
 
       - name: Attach to release (on tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: bin/openwrt-r5c-25.12.6-with-data.img.gz
+          files: out/openwrt-r5c-25.12.6-with-data.img.gz

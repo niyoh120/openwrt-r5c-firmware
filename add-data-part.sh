@@ -73,6 +73,7 @@ dd if="$WORK/full.img" bs=8 skip=$(( P3_START * 512 / 8 + 0 )) count=1 2>/dev/nu
 # kernel cmdline must still reference the original PARTUUID
 grep -a -o 'PARTUUID=5452574f-02' "$WORK/full.img" | head -n 1 | sed 's/^/    cmdline ok: /'
 
+mkdir -p "$(dirname "$OUT")"
 log "compressing -> $OUT"
 gzip -6 -c "$WORK/full.img" > "$OUT"
 ls -lh "$OUT"
