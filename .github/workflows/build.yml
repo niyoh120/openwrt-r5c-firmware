@@ -32,34 +32,47 @@ jobs:
       - name: Build image
         run: ./build.sh
 
+      - name: Append DATA partition
+        run: |
+          IN=$(ls bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz)
+          ./add-data-part.sh "$IN" bin/openwrt-r5c-25.12.6-with-data.img.gz "${{ vars.DATA_PART_MIB || 256 }}"
+
       - name: Verify image
         run: |
-          IMG=$(ls bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz)
+          IMG=bin/openwrt-r5c-25.12.6-with-data.img.gz
           echo "size: $(stat -c %s "$IMG") bytes"
           echo "sha256: $(sha256sum "$IMG" | cut -d' ' -f1)"
           # unpack squashfs partition (offset = 131072 sectors) and spot-check
-          zcat "$IMG" | dd bs=512 skip=131072 count=2097152 2>/dev/null > /tmp/p2.sqfs
+          zcat "$IMG" 2>/dev/null > /tmp/full.img; IMG_UNPACKED=/tmp/full.img
+          dd if=/tmp/full.img bs=512 skip=131072 count=2097152 2>/dev/null > /tmp/p2.sqfs
           sudo apt-get -qq install -y squashfs-tools >/dev/null
           unsquashfs -l /tmp/p2.sqfs > /tmp/filelist.txt
           echo "files in rootfs: $(wc -l < /tmp/filelist.txt)"
           for f in usr/bin/oxidns usr/bin/sing-box usr/bin/easytier-core usr/sbin/haproxy usr/sbin/tailscale \
-                   usr/libexec/rpcd/luci.oxidns usr/local/sbin/openwrt-backup.sh etc/init.d/oxidns; do
+                   usr/libexec/rpcd/luci.oxidns usr/local/sbin/openwrt-backup.sh etc/init.d/oxidns \
+                   etc/uci-defaults/99-restore-from-data; do
             grep -q "squashfs-root/$f\$" /tmp/filelist.txt && echo "ok  $f" || { echo "MISSING $f"; exit 1; }
           done
           if grep -qE 'squashfs-root/etc/oxidns/config\.yaml|\.secrets/' /tmp/filelist.txt; then
             echo "!!! private file leaked into image"; exit 1
           fi
           echo "ok  no private files"
+          # MBR must carry p1/p2/p3 and the original disk-id
+          sudo apt-get -qq install -y fdisk >/dev/null
+          sfdisk -d "$IMG_UNPACKED" | grep -E 'label-id: 0x5452574f' && sfdisk -d "$IMG_UNPACKED" | grep -E '3 : start= *4194304, size= *524288, type=7' || { echo "!!! MBR missing p3 or disk-id"; exit 1; }
+          # p3 must be exFAT
+          dd if="$IMG_UNPACKED" bs=512 skip=4194304 count=1 2>/dev/null | head -c 8 | grep -q EXFAT || { echo "!!! p3 not exFAT"; exit 1; }
+          echo "ok  p3 exFAT present"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: openwrt-r5c-firmware
-          path: bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz
+          path: bin/openwrt-r5c-25.12.6-with-data.img.gz
           retention-days: 90
 
       - name: Attach to release (on tag)
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz
+          files: bin/openwrt-r5c-25.12.6-with-data.img.gz
