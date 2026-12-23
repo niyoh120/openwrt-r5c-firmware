@@ -25,6 +25,8 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Fetch packages from public releases
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./fetch.sh "${{ github.workspace }}"
 
       - name: Build image

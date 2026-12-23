@@ -25,9 +25,16 @@ log() { printf '>>> %s\n' "$*"; }
 die() { printf '!!! %s\n' "$*" >&2; exit 1; }
 
 # gh_asset <repo> <tag> <name-regex> -> prints "url digest" for the first match
+# Uses GITHUB_TOKEN when available (CI: authenticated, 5000 req/h; anonymous is 60/h
+# and GitHub Actions runners share IPs, so anonymous calls regularly fail there).
 gh_asset() {
-  curl -fsSL --max-time 30 "https://api.github.com/repos/$1/releases/tags/$2" \
-    | jq -r --arg p "$3" '[.assets[] | select(.name | test($p))][0] | "\(.browser_download_url) \(.digest)"'
+  local auth=()
+  [ -n "${GITHUB_TOKEN:-}" ] && auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  local json
+  json=$(curl -fsSL --max-time 30 "${auth[@]}" "https://api.github.com/repos/$1/releases/tags/$2") \
+    || { echo "gh_asset: API request failed for $1 $2" >&2; return 1; }
+  printf '%s' "$json" | jq -r --arg p "$3" --arg n null \
+    '[.assets[] | select(.name | test($p))][0] | "\(.browser_download_url) \(.digest // $n)"' 
 }
 
 # fetch_verify <url> <expected-sha256> <dest>
@@ -44,13 +51,13 @@ fetch_verify() {
 # ---- 1. sing-box -----------------------------------------------------------
 log "sing-box $SINGBOX_TAG"
 read -r url digest <<<"$(gh_asset SagerNet/sing-box "$SINGBOX_TAG" '^sing-box_.*_openwrt_aarch64_generic\.apk$')"
-[ -n "$url" ] || die "sing-box apk not found"
+[ -n "$url" ] && [ "$digest" != "null" ] && [ -n "$digest" ] || die "sing-box apk not found (url=${url:-none} digest=${digest:-none})"
 fetch_verify "$url" "${digest#sha256:}" packages-local/sing-box-1.14.10-r0.apk
 
 # ---- 2. easytier -----------------------------------------------------------
 log "easytier $EASYTIER_TAG"
 read -r url digest <<<"$(gh_asset EasyTier/luci-app-easytier "$EASYTIER_TAG" 'aarch64_generic-SNAPSHOT\.zip$')"
-[ -n "$url" ] || die "easytier zip not found"
+[ -n "$url" ] && [ "$digest" != "null" ] && [ -n "$digest" ] || die "easytier zip not found (url=${url:-none} digest=${digest:-none})"
 fetch_verify "$url" "${digest#sha256:}" .cache/easytier.zip
 # extract apks (zip has no internal manifest; integrity already verified on the zip itself)
 docker run --rm -v "$WORK/.cache:/c" -v "$WORK/packages-local:/out" alpine:3.20 sh -c '
@@ -67,7 +74,7 @@ log "luci-app-oxidns $LUCI_OXIDNS_TAG"
 mkdir -p .cache/v2
 for p in 'luci-app-oxidns_.*_all\.apk$' 'luci-i18n-oxidns-zh-cn_.*_all\.apk$'; do
   read -r url digest <<<"$(gh_asset svenshi/luci-app-oxidns "$LUCI_OXIDNS_TAG" "$p")"
-  [ -n "$url" ] || die "luci-app-oxidns asset $p not found"
+  [ -n "$url" ] && [ "$digest" != "null" ] && [ -n "$digest" ] || die "luci-app-oxidns asset $p not found (url=${url:-none} digest=${digest:-none})"
   fetch_verify "$url" "${digest#sha256:}" ".cache/v2/$(basename "$url")"
 done
 # strip package metadata + install scripts; keep only the file tree
@@ -79,7 +86,7 @@ done
 # ---- 4. oxidns core (binary + webui) --------------------------------------
 log "oxidns core $OXIDNS_TAG"
 read -r url digest <<<"$(gh_asset svenshi/oxidns "$OXIDNS_TAG" '^oxidns-aarch64-unknown-linux-musl\.tar\.gz$')"
-[ -n "$url" ] || die "oxidns tarball not found"
+[ -n "$url" ] && [ "$digest" != "null" ] && [ -n "$digest" ] || die "oxidns tarball not found (url=${url:-none} digest=${digest:-none})"
 fetch_verify "$url" "${digest#sha256:}" .cache/oxidns.tar.gz
 rm -rf .cache/oxidns && mkdir -p .cache/oxidns
 tar -xzf .cache/oxidns.tar.gz -C .cache/oxidns
