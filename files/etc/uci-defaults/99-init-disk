@@ -106,6 +106,14 @@ if [ -z "$BACKUP_DEV" ]; then
     exit 1
 fi
 log "BACKUP=$BACKUP_DEV at $BACKUP_MNT"
+{
+    echo "--- blkid ${DISK}p3: $(blkid ${DISK}p3 2>&1)"
+    echo "--- mount options: $(grep " $BACKUP_MNT " /proc/mounts)"
+    echo "--- ls -la $BACKUP_MNT:"
+    ls -la "$BACKUP_MNT" 2>&1
+    echo "--- find (all, incl. hidden):"
+    find "$BACKUP_MNT" -maxdepth 2 2>&1
+} >> "$LOG"
 
 # Partition layout first — idempotent, so it is safe on every boot until
 # the archive shows up.
