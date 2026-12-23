@@ -106,40 +106,45 @@ if [ -z "$BACKUP_DEV" ]; then
     exit 1
 fi
 log "BACKUP=$BACKUP_DEV at $BACKUP_MNT"
-cp "$LOG" "$BACKUP_MNT/init-disk.log"
 
-if [ -f "$ARCHIVE" ]; then
-    log "restoring $(ls -l "$ARCHIVE" | awk '{print $5}') bytes"
-    if sysupgrade -r "$ARCHIVE" >>"$LOG" 2>&1; then
-        log "config restored"
-        rm -f "$ARCHIVE"
-        rm -f /etc/.restored-from-data          # legacy marker from older archives
-        RESTORED=1
-    else
-        log "restore failed, keeping archive"
-        exit 1
-    fi
-else
-    log "no config.tar.gz, skipping restore"
-fi
-
-# fstab: BACKUP pinned now; archive may have replaced fstab, so pin after.
+# Partition layout first — idempotent, so it is safe on every boot until
+# the archive shows up.
 pin_fstab "$BACKUP_DEV" "$BACKUP_MNT"
-
 create_data_partition
 if DEV=$(mount_by_label DATA "$DATA_MNT"); then
     pin_fstab "$DEV" "$DATA_MNT"
     log "DATA=$DEV at $DATA_MNT"
 fi
 
+if [ ! -f "$ARCHIVE" ]; then
+    # Nothing to restore yet. Keep this script so the archive can be dropped
+    # in later (even after the card has booted once); exit 1 prevents the
+    # uci-defaults runner from deleting it.
+    log "no config.tar.gz yet; keeping script for next boot"
+    cp "$LOG" "$BACKUP_MNT/init-disk.log"
+    exit 1
+fi
+
+log "restoring $(ls -l "$ARCHIVE" | awk '{print $5}') bytes"
+if ! sysupgrade -r "$ARCHIVE" >>"$LOG" 2>&1; then
+    log "restore failed, keeping archive"
+    cp "$LOG" "$BACKUP_MNT/init-disk.log"
+    exit 1
+fi
+log "config restored"
+rm -f "$ARCHIVE"
+rm -f /etc/.restored-from-data          # legacy marker from older archives
+
+# The archive carried the old card's fstab; re-pin with this card's UUIDs.
+pin_fstab "$BACKUP_DEV" "$BACKUP_MNT"
+if DEV=$(mount_by_label DATA "$DATA_MNT"); then pin_fstab "$DEV" "$DATA_MNT"; fi
+
 touch /etc/.disk-initialized
 grep -qx '/etc/.disk-initialized' /etc/sysupgrade.conf || echo '/etc/.disk-initialized' >> /etc/sysupgrade.conf
 sed -i '/\.restored-from-data/d' /etc/sysupgrade.conf
 
 cp "$LOG" "$BACKUP_MNT/init-disk.log"
-if [ "$RESTORED" = 1 ]; then
-    log "rebooting to apply restored config"
-    sync; sleep 5; sync
-    (sleep 1; reboot) &
-fi
+log "rebooting to apply restored config"
+sync; sleep 5; sync
+(sleep 1; reboot) &
 exit 0
