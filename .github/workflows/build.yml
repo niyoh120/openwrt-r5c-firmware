@@ -1,0 +1,63 @@
+name: Build firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'packages.txt'
+      - 'repositories'
+      - 'fetch.sh'
+      - 'build.sh'
+      - 'files/**'
+      - 'keys-custom/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Fetch packages from public releases
+        run: ./fetch.sh "${{ github.workspace }}"
+
+      - name: Build image
+        run: ./build.sh
+
+      - name: Verify image
+        run: |
+          IMG=$(ls bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz)
+          echo "size: $(stat -c %s "$IMG") bytes"
+          echo "sha256: $(sha256sum "$IMG" | cut -d' ' -f1)"
+          # unpack squashfs partition (offset = 131072 sectors) and spot-check
+          zcat "$IMG" | dd bs=512 skip=131072 count=2097152 2>/dev/null > /tmp/p2.sqfs
+          sudo apt-get -qq install -y squashfs-tools >/dev/null
+          unsquashfs -l /tmp/p2.sqfs > /tmp/filelist.txt
+          echo "files in rootfs: $(wc -l < /tmp/filelist.txt)"
+          for f in usr/bin/oxidns usr/bin/sing-box usr/bin/easytier-core usr/sbin/haproxy usr/sbin/tailscale \
+                   usr/libexec/rpcd/luci.oxidns usr/local/sbin/openwrt-backup.sh etc/init.d/oxidns; do
+            grep -q "squashfs-root/$f\$" /tmp/filelist.txt && echo "ok  $f" || { echo "MISSING $f"; exit 1; }
+          done
+          if grep -qE 'squashfs-root/etc/oxidns/config\.yaml|\.secrets/' /tmp/filelist.txt; then
+            echo "!!! private file leaked into image"; exit 1
+          fi
+          echo "ok  no private files"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-r5c-firmware
+          path: bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz
+          retention-days: 90
+
+      - name: Attach to release (on tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: bin/targets/rockchip/armv8/*squashfs-sysupgrade.img.gz

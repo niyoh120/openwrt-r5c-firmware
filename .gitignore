@@ -1,0 +1,23 @@
+# build outputs
+bin/
+dl/
+.cache/
+packages-local/
+files/usr/bin/oxidns
+files/usr/share/oxidns/
+build.log
+build-run.log
+
+# never commit private config (restore via `sysupgrade -r` after flashing)
+files/etc/config/network
+files/etc/config/ddns
+files/etc/config/easytier
+files/etc/config/tailscale
+files/etc/config/momo
+files/etc/config/haproxy
+files/etc/oxidns/
+files/etc/haproxy*
+files/etc/crontabs/
+files/etc/apk/
+files/etc/momo/
+files/root/

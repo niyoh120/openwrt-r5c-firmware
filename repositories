@@ -1,0 +1,10 @@
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/targets/rockchip/armv8/packages/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/base/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/targets/rockchip/armv8/kmods/6.12.112-1-5eacf764ba9415e5d7ff4aecb2e45c4d/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/luci/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/packages/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/routing/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/telephony/packages.adb
+https://mirrors.ustc.edu.cn/openwrt/releases/25.12.6/packages/aarch64_generic/video/packages.adb
+https://momomomo.pages.dev/openwrt-25.12/aarch64_generic/momo/packages.adb
+https://anothadev.github.io/luci-theme-vantage/25.12/packages.adb
