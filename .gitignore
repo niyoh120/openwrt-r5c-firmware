@@ -21,3 +21,4 @@ files/etc/crontabs/
 files/etc/apk/
 files/etc/momo/
 files/root/
+*.tar.gz
